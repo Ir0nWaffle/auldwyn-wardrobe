@@ -167,6 +167,7 @@ footer { color: var(--muted); font-size: 13px; }
     font: 700 11px/1.2 var(--display); letter-spacing: .12em; text-transform: uppercase; }
   #stage-copy { left: 8px; color: var(--accent); border-color: var(--accent); }
   #stage-size { right: 8px; }
+  #stage-random { top: auto; bottom: 8px; right: 8px; }
   .mtabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 8px; }
   .mtabs button { padding: 11px 2px; font: 700 11px/1.2 var(--display); letter-spacing: .1em; text-transform: uppercase; }
   .mtabs button + button { border-left: 0; }
@@ -211,6 +212,7 @@ footer { color: var(--muted); font-size: 13px; }
     <div class="code-row">
       <button class="primary" id="copy">Copy code</button>
       <button id="load">Load pasted code</button>
+      <button id="random" title="Random armour parts and colours for this body">Random outfit</button>
       <button id="revert" disabled>Undo last change</button>
       <span class="status" id="status" role="status"></span>
     </div>
@@ -224,7 +226,8 @@ footer { color: var(--muted); font-size: 13px; }
       </div>
       <div class="stage" id="stage"><div class="stage-msg" id="stage-msg">Loading 3D preview…</div>
         <button class="stage-btn" id="stage-copy">Copy code</button>
-        <button class="stage-btn" id="stage-size" aria-pressed="false">Bigger</button></div>
+        <button class="stage-btn" id="stage-size" aria-pressed="false">Bigger</button>
+        <button class="stage-btn" id="stage-random" aria-label="Random outfit">Random</button></div>
       <nav class="mtabs" aria-label="Sections">
         <button data-tab="parts">Parts</button><button data-tab="colours">Colours</button><button data-tab="look">Character</button><button data-tab="code">Code</button>
       </nav>
@@ -844,6 +847,32 @@ footer { color: var(--muted); font-size: 13px; }
     try { await navigator.clipboard.writeText(text); status('Copied. Paste it into the Share tab in-game, then Import and Apply.', 'ok'); return true; }
     catch { $('code').select(); status('Your browser blocked copying. The code is selected, so press Ctrl+C.', ''); return false; }
   };
+  // ---------- random outfit ----------
+  // Picks parts the current body has a model for, plus six armour colours. Optional pieces are
+  // sometimes left off, and a robe (which hides most of the body) only turns up now and then.
+  const OPTIONAL = { 8: 0.4, 9: 0.4, 14: 0.35, 15: 0.35, 18: 0.85 }; // part index -> chance of none
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  function randomOutfit() {
+    const sync = $('sync').checked;
+    commit((s) => {
+      const real = (slot) => { const o = optionsFor(slot).filter((n) => n); return o.length ? o : [0]; };
+      s.t = pick(real('chest'));
+      D.slots.forEach((sl, i) => {
+        if (sl.id === 'chest') return; // p[7] is kept as imported
+        s.p[i] = Math.random() < (OPTIONAL[i] ?? 0) ? 0 : pick(real(sl.id));
+      });
+      if (sync) for (const [a, b] of Object.entries(MIRROR)) {
+        // Copy each right-side part to its left twin, when the left slot has that model.
+        if (!D.slots[a].name.startsWith('Right')) continue;
+        if (optionsFor(slotOf(b)).includes(s.p[a])) s.p[b] = s.p[a];
+      }
+      s.c = s.c.map(() => Math.floor(Math.random() * 176));
+    });
+    status('Random outfit. Undo last change brings back the one before.', 'ok');
+  }
+  $('random').onclick = randomOutfit;
+  $('stage-random').onclick = randomOutfit;
+
   $('revert').onclick = () => {
     if (!history.length) return;
     state = JSON.parse(history.pop());
