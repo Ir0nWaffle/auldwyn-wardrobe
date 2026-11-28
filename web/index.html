@@ -852,6 +852,62 @@ footer { color: var(--muted); font-size: 13px; }
   // sometimes left off, and a robe (which hides most of the body) only turns up now and then.
   const OPTIONAL = { 8: 0.4, 9: 0.4, 14: 0.35, 15: 0.35, 18: 0.85 }; // part index -> chance of none
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+  // Colours that go together: one base hue sets the cloth, a scheme (one hue, neighbours or
+  // opposite) sets the accent, leather leans earthy or follows the cloth, and metals are mostly
+  // plain steel, gold or a tint of the base. Each swatch is judged by the average of its 4 stops.
+  const SPECIAL = new Set([56, 57, 58, 59, 60, 61, 62, 63, 164, 166]); // flat white/black and glows
+  const hsl = {};
+  function colourOf(pal, i) {
+    const key = pal + i;
+    if (hsl[key]) return hsl[key];
+    let r = 0, g = 0, b = 0;
+    for (const hex of D.palettes[pal][i]) {
+      r += parseInt(hex.slice(0, 2), 16) / 1020; g += parseInt(hex.slice(2, 4), 16) / 1020; b += parseInt(hex.slice(4, 6), 16) / 1020;
+    }
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+    const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+    let h = 0;
+    if (d) h = 60 * (max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4);
+    return (hsl[key] = { h: (h + 360) % 360, s, l });
+  }
+  const hueGap = (a, b) => { const x = Math.abs(a - b) % 360; return Math.min(x, 360 - x); };
+  // A random swatch from `pal` matching `want` ({hue, gap, sMin, sMax, lMin, lMax}); widens until something fits.
+  function pickColour(pal, want) {
+    const all = [...Array(176).keys()].filter((i) => !SPECIAL.has(i));
+    for (const widen of [1, 1.6, 2.5, 4]) {
+      const ok = all.filter((i) => {
+        const c = colourOf(pal, i);
+        if (want.sMin != null && c.s < want.sMin / widen) return false;
+        if (want.sMax != null && c.s > want.sMax * widen) return false;
+        if (want.lMin != null && c.l < want.lMin / widen) return false;
+        if (want.lMax != null && c.l > Math.min(1, want.lMax * widen)) return false;
+        return want.hue == null || hueGap(c.h, want.hue) <= (want.gap ?? 20) * widen;
+      });
+      if (ok.length) return pick(ok);
+    }
+    return pick(all);
+  }
+  function randomColours() {
+    const base = Math.random() * 360;
+    const accent = pick([base, base + 30, base - 30, base + 180, base + 150, base + 210]);
+    const vivid = { sMin: 0.3, lMin: 0.25, lMax: 0.8 };
+    const neutral = { sMax: 0.08 };
+    const cloth1 = pickColour('cloth', { ...vivid, hue: base });
+    const cloth2 = Math.random() < 0.3 ? pickColour('cloth', { ...neutral, lMin: 0.15 }) : pickColour('cloth', { ...vivid, hue: accent });
+    // Leather: brown (hue 15-45), dark and muted, or a darker take on the base hue.
+    const leaWant = Math.random() < 0.55
+      ? { hue: 30, gap: 15, sMin: 0.1, sMax: 0.6, lMax: 0.6 }
+      : { hue: base, gap: 25, sMin: 0.12, lMax: 0.5 };
+    const lea1 = pickColour('leath', leaWant);
+    const l1 = colourOf('leath', lea1);
+    const lea2 = Math.random() < 0.35 ? lea1 : pickColour('leath', l1.s < 0.08 ? { ...neutral } : { hue: l1.h, gap: 15, sMin: 0.08 });
+    // Metals: both steel, both gold, or tinted to the base hue.
+    const metal = Math.random();
+    const metWant = metal < 0.5 ? neutral : metal < 0.75 ? { hue: 42, gap: 10, sMin: 0.4 } : { hue: base, gap: 25, sMin: 0.25 };
+    return [lea1, lea2, cloth1, cloth2, pickColour('metal1', metWant), pickColour('metal2', metWant)];
+  }
+
   function randomOutfit() {
     const sync = $('sync').checked;
     commit((s) => {
@@ -866,7 +922,7 @@ footer { color: var(--muted); font-size: 13px; }
         if (!D.slots[a].name.startsWith('Right')) continue;
         if (optionsFor(slotOf(b)).includes(s.p[a])) s.p[b] = s.p[a];
       }
-      s.c = s.c.map(() => Math.floor(Math.random() * 176));
+      s.c = randomColours();
     });
     status('Random outfit. Undo last change brings back the one before.', 'ok');
   }
