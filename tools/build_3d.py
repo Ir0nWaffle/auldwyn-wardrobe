@@ -155,9 +155,17 @@ def build_body(res, tex, prefix, part_lists, heads, helms, cloaks):
             return
         out = []
         for m in meshes:
-            tid = tex.resolve(texture or m['texture'])
-            if tid is None:        # blank texture: deliberately invisible piece
-                continue
+            if texture:
+                tid = tex.resolve(texture)
+            else:
+                tid = tex.resolve(m['texture']) if m['texture'] else -1
+                # Like the game: an armour part mesh whose bitmap is missing or blank
+                # (e.g. pelvis 155 'both', base belt 063 'beltmerged') uses the PLT
+                # named after the part model itself (pfe0_pelvis155 -> pfh0_pelvis155).
+                if tid == -1 and slot in ATTACH and slot not in ('head', 'helm', 'cloak'):
+                    tid = tex.resolve(name)
+                if tid == -1 and not m['texture']:   # blank texture: deliberately invisible piece
+                    continue
             # Vertices stay relative to the bone they hang from; the viewer places the bone.
             if slot == 'robe':
                 low = min(m['verts'][2::3])
